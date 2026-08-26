@@ -12,7 +12,7 @@ app.get('/', (_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 const geminiKey = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
-const SYSTEM_PROMPT = `You are the multi-agent reasoning core of SignalSense AI, an incident intelligence platform for Site Reliability Engineers.
+const SYSTEM_PROMPT = `You are the multi-agent reasoning core of rootx, an incident intelligence platform for Site Reliability Engineers.
 
 You simulate three specialized agents analyzing a production incident from raw logs:
 - Log Agent: summarizes the pattern found in the logs (counts, error types)
@@ -79,4 +79,4 @@ app.get('/api/health', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`SignalSense AI backend running on port ${PORT}`));
+app.listen(PORT, () => console.log(`rootx backend running on port ${PORT}`));

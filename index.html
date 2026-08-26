@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SignalSense AI — Incident Intelligence</title>
+<title>rootx — Incident Intelligence</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -271,7 +271,7 @@
   <div class="header-group">
     <div class="brand">
       <div class="brand-mark"></div>
-      <div class="brand-name">root@signalsense<span class="brand-prompt">:~$</span><span class="cursor-blink"></span></div>
+      <div class="brand-name">root@rootx<span class="brand-prompt">:~$</span><span class="cursor-blink"></span></div>
       <div class="brand-sub">Incident Intelligence</div>
     </div>
     <select class="env-select" id="envSelect" aria-label="Deployment environment">
@@ -363,7 +363,7 @@
 
 <div class="statusbar">
   <div class="seg">
-    <span class="tag">SIGNALSENSE</span>
+    <span class="tag">ROOTX</span>
     <span class="item"><span class="k">host</span><span class="v">us-east-1a</span></span>
     <span class="sep">│</span>
     <span class="item"><span class="k">kernel</span><span class="v">sre-core 6.2.0</span></span>
@@ -384,14 +384,14 @@
 <script>
 /* ---------------- Boot sequence ---------------- */
 const bootLines = [
-  'SignalSense Core v2.4.1 — initializing…',
+  'rootx Core v2.4.1 — initializing…',
   '[ OK ] Mounted /var/log/incidents',
-  '[ OK ] Started signalsense-correlator.service',
+  '[ OK ] Started rootx-correlator.service',
   '[ OK ] Started multi-agent-runtime.service (3 agents)',
   '[ OK ] Established uplink → api.anthropic.com',
   '[ OK ] Loaded dependency graph (orbital topology)',
   '[ OK ] Watching production — us-east-1',
-  'Reached target signalsense.target.',
+  'Reached target rootx.target.',
 ];
 (function boot(){
   const wrap = document.getElementById('bootLines');

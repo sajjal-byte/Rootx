@@ -1,8 +1,8 @@
 {
-  "name": "signalsense-ai",
+  "name": "rootx",
   "version": "1.0.0",
   "type": "module",
-  "description": "SignalSense AI — incident intelligence MVP with a live Gemini-backed multi-agent analysis endpoint",
+  "description": "rootx — incident intelligence MVP with a live Gemini-backed multi-agent analysis endpoint",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
