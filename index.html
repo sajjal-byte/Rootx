@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SignalSense AI — Incident Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#040504;
+    --bg-panel:#060907;
+    --bg-panel-2:#050705;
+    --line:#1B3324;
+    --line-bright:#2E5A3C;
+    --green:#39FF6A;
+    --green-dim:#0A2A16;
+    --red:#FF2D55;
+    --red-dim:#2B0510;
+    --amber:#FFC53D;
+    --amber-dim:#2E2205;
+    --cyan:#4FF3FF;
+    --cyan-dim:#062B2E;
+    --text:#D9F2E2;
+    --text-dim:#6E8B78;
+    --text-faint:#3A4E41;
+    --mono:'JetBrains Mono', ui-monospace, monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html{background:var(--bg);}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--mono);
+    min-height:100vh;
+    background-image:
+      radial-gradient(1px 1px at 40px 40px, rgba(57,255,106,0.35), transparent),
+      radial-gradient(1px 1px at 160px 110px, rgba(57,255,106,0.22), transparent),
+      radial-gradient(1px 1px at 90px 200px, rgba(57,255,106,0.28), transparent),
+      radial-gradient(1px 1px at 260px 60px, rgba(57,255,106,0.18), transparent),
+      radial-gradient(ellipse 1000px 500px at 50% -10%, rgba(57,255,106,0.05), transparent 60%);
+    background-repeat:repeat, repeat, repeat, repeat, no-repeat;
+    background-size:320px 260px, 320px 260px, 320px 260px, 320px 260px, auto;
+  }
+  ::selection{background:var(--green); color:#000;}
+  ::-webkit-scrollbar{width:8px; height:8px;}
+  ::-webkit-scrollbar-thumb{background:var(--line-bright); border-radius:0;}
+  ::-webkit-scrollbar-track{background:transparent;}
+
+  .scanlines{
+    position:fixed; inset:0; z-index:200; pointer-events:none;
+    background:repeating-linear-gradient(180deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 3px);
+    mix-blend-mode:overlay;
+  }
+  .vignette{
+    position:fixed; inset:0; z-index:199; pointer-events:none;
+    box-shadow:inset 0 0 180px rgba(0,0,0,0.7);
+  }
+  .cursor-blink{
+    display:inline-block; width:7px; height:13px; background:var(--green);
+    animation:blink 1s steps(1) infinite; vertical-align:-2px; margin-left:2px;
+    box-shadow:0 0 6px var(--green);
+  }
+  @keyframes blink{50%{opacity:0;}}
+
+  /* ---------- Boot sequence ---------- */
+  #bootOverlay{
+    position:fixed; inset:0; z-index:500; background:#000;
+    color:var(--green); font-family:var(--mono); font-size:12.5px;
+    padding:50px; overflow:hidden; transition:opacity .5s ease;
+  }
+  #bootLines div{margin-bottom:3px; opacity:0; animation:bootIn .15s ease forwards;}
+  #bootLines .ok{color:var(--green);}
+  #bootLines .tag{color:var(--text-faint);}
+  @keyframes bootIn{to{opacity:1;}}
+
+  /* ---------- TUI box system (ncurses-style) ---------- */
+  .tui-box{position:relative; border:1px solid var(--line); background:var(--bg-panel); border-radius:0;}
+  .tui-box.hero{border:3px double var(--line-bright);}
+  .tui-box .corner{
+    position:absolute; font-size:13px; line-height:1; color:var(--line-bright);
+    background:var(--bg-panel); padding:0 1px; font-family:var(--mono);
+  }
+  .tui-box .corner.tl{top:-8px; left:-2px;}
+  .tui-box .corner.tr{top:-8px; right:-2px;}
+  .tui-box .corner.bl{bottom:-8px; left:-2px;}
+  .tui-box .corner.br{bottom:-8px; right:-2px;}
+  .tui-title{
+    position:absolute; top:-9px; left:16px; background:var(--bg-panel);
+    padding:0 8px; font-size:9.5px; letter-spacing:1.6px; text-transform:uppercase;
+    color:var(--green); font-weight:700;
+  }
+  .tui-title::before{content:'[ '; color:var(--text-faint);}
+  .tui-title::after{content:' ]'; color:var(--text-faint);}
+  .tui-body{padding:20px 17px 17px;}
+
+  /* ---------- Header ---------- */
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 22px;
+    border-bottom:1px solid var(--line);
+    background:var(--bg-panel);
+    position:sticky; top:0; z-index:50;
+    flex-wrap:wrap; gap:12px;
+  }
+  .header-group{display:flex; align-items:center; gap:16px; flex-wrap:wrap;}
+  .header-actions{display:flex; align-items:center; gap:20px; flex-wrap:wrap;}
+  .brand{display:flex; align-items:center; gap:12px;}
+  .brand-mark{
+    width:9px; height:9px; background:var(--green);
+    box-shadow:0 0 10px var(--green);
+    animation:blink 2s steps(1) infinite;
+  }
+  .brand-name{font-family:var(--mono); font-weight:700; font-size:14.5px; letter-spacing:0.2px; color:var(--green); text-shadow:0 0 8px rgba(57,255,106,0.3);}
+  .brand-prompt{color:var(--text-faint);}
+  .brand-sub{color:var(--text-faint); font-size:10px; margin-left:10px; padding-left:10px; border-left:1px solid var(--line); letter-spacing:1px; text-transform:uppercase;}
+  .env-select{
+    font-family:var(--mono); font-size:10.5px; color:var(--text-dim);
+    background:var(--bg-panel-2); border:1px solid var(--line); border-radius:0;
+    padding:6px 10px; letter-spacing:0.3px;
+  }
+  .pulse-wrap{display:flex; align-items:center; gap:9px; font-size:11px; color:var(--text-dim); letter-spacing:0.3px;}
+  .dot{width:7px; height:7px; background:var(--red); position:relative; box-shadow:0 0 8px var(--red);}
+  .dot::after{content:''; position:absolute; inset:-5px; border:1px solid var(--red); animation:ring 1.6s ease-out infinite;}
+  .dot.ok{background:var(--green); box-shadow:0 0 8px var(--green);}
+  .dot.ok::after{border-color:var(--green);}
+  @keyframes ring{0%{transform:scale(0.6); opacity:0.9;} 100%{transform:scale(2.4); opacity:0;}}
+  .incident-count{color:var(--red); font-weight:700; text-shadow:0 0 8px rgba(255,45,85,0.4);}
+  button.primary-btn{
+    font-family:var(--mono); font-size:10.5px; font-weight:700;
+    background:var(--red-dim); color:var(--red); border:1px solid #5A1826; border-radius:0;
+    padding:9px 14px; cursor:pointer; letter-spacing:0.3px;
+    transition:all .15s ease;
+  }
+  button.primary-btn:hover{background:var(--red); color:#1a0508; box-shadow:0 0 16px rgba(255,45,85,0.4);}
+  button.primary-btn:active{transform:translateY(1px);}
+
+  /* ---------- Layout ---------- */
+  .grid{display:grid; grid-template-columns:minmax(220px,250px) minmax(0,1fr) minmax(280px,310px); gap:14px; padding:18px; min-height:calc(100vh - 100px);}
+  @media (max-width:980px){ .grid{grid-template-columns:1fr;} }
+  @media (max-width:600px){
+    header{padding:12px 14px;}
+    .header-group,.header-actions{width:100%; gap:10px;}
+    .brand-sub{margin-left:4px; padding-left:8px;}
+    .grid{gap:12px; padding:14px 12px;}
+    .tui-body{padding:19px 13px 14px;}
+    .statusbar{padding:6px 12px;}
+  }
+  .col{display:flex; flex-direction:column; gap:14px;}
+
+  .n{color:var(--green); font-weight:700;}
+
+  /* ---------- Incidents ---------- */
+  .incident-card{
+    border:1px solid var(--line); border-radius:0; padding:10px 11px;
+    margin-bottom:7px; cursor:pointer; transition:all .15s ease; background:var(--bg-panel-2);
+  }
+  .incident-card:hover{border-color:var(--line-bright);}
+  .incident-card.active{border-color:var(--red); background:linear-gradient(90deg, rgba(255,45,85,0.08), transparent);}
+  .incident-top{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;}
+  .incident-left{display:flex; align-items:center; gap:7px;}
+  .status-chip{width:6px; height:6px; background:var(--red); flex-shrink:0; box-shadow:0 0 6px var(--red);}
+  .status-chip.resolved{background:var(--green); box-shadow:0 0 6px var(--green);}
+  .incident-pid{color:var(--text-faint); font-size:9.5px;}
+  .incident-name{font-size:11.5px; font-weight:600;}
+  .incident-meta{font-size:9.5px; color:var(--text-faint); padding-left:13px; letter-spacing:0.2px;}
+  .incident-status-tag{
+    font-size:8.5px; padding:1px 6px; border-radius:0; letter-spacing:0.5px;
+    background:var(--red-dim); color:var(--red); border:1px solid #5A1826; font-weight:700;
+  }
+  .incident-status-tag.resolved{background:var(--green-dim); color:var(--green); border-color:#1D4A2E;}
+  .proc-header{
+    display:flex; justify-content:space-between; font-size:9px; color:var(--text-faint);
+    letter-spacing:0.6px; text-transform:uppercase; padding-bottom:8px; font-weight:600;
+    border-bottom:1px solid var(--line); margin-bottom:10px;
+  }
+
+  /* ---------- Graph ---------- */
+  svg{width:100%; height:100%; min-height:230px;}
+  .orbit-ring{fill:none; stroke:var(--line); stroke-width:1; stroke-dasharray:2 4;}
+  .orbit-ring.fail{stroke:rgba(255,45,85,0.35); stroke-dasharray:3 3;}
+  .node-core circle.body{fill:url(#coreGrad);}
+  .node-planet circle.body{fill:url(#planetGrad);}
+  .node-planet.fail circle.body{fill:url(#failGrad);}
+  .node-label{fill:var(--text); font-family:var(--mono); font-size:10.5px; font-weight:600; letter-spacing:0.2px;}
+  .node-sub{fill:var(--text-faint); font-family:var(--mono); font-size:8px; letter-spacing:0.3px;}
+  .node-sub.fail{fill:var(--red);}
+  .radial-line{stroke:var(--line-bright); stroke-width:1.2;}
+  .radial-line.fail{stroke:var(--red); stroke-dasharray:3 3;}
+  .flare-ring{fill:none; stroke:var(--red); stroke-width:1.4;}
+
+  /* ---------- Terminal ---------- */
+  .terminal{
+    background:#000; border:1px solid var(--line); border-radius:0;
+    padding:14px; font-size:11px; line-height:2; overflow-x:auto;
+  }
+  .log-line{color:#4A5C50; white-space:pre;}
+  .log-line .lvl-error{color:var(--amber);}
+  .log-line .lvl-fatal{color:var(--red);}
+  .log-line.hl{
+    background:rgba(255,197,61,0.06); color:var(--text);
+    border-left:2px solid var(--amber); padding-left:8px; margin-left:-8px;
+  }
+
+  /* ---------- Agent panel ---------- */
+  .badge{font-size:8.5px; padding:3px 8px; border-radius:0; border:1px solid var(--line); color:var(--text-faint); letter-spacing:0.6px; font-weight:600;}
+  .confidence-wrap{
+    display:flex; align-items:center; gap:14px; margin-bottom:18px;
+    background:var(--bg-panel-2); border:1px solid var(--line); padding:12px 13px;
+  }
+  .conf-ring{position:relative; width:54px; height:54px; flex-shrink:0;}
+  .conf-ring svg{width:54px; height:54px; min-height:0;}
+  .conf-ring .rotor{transform-origin:27px 27px; animation:spin 14s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .conf-track{fill:none; stroke:var(--line); stroke-width:3;}
+  .conf-tick{stroke:var(--line-bright); stroke-width:1;}
+  .conf-bar{fill:none; stroke:var(--green); stroke-width:3; stroke-linecap:butt; transition:stroke-dashoffset 1.1s cubic-bezier(.3,.8,.4,1);}
+  .conf-num{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; color:var(--green);}
+  .conf-label{font-size:9.5px; color:var(--text-dim); line-height:1.6; letter-spacing:0.2px;}
+  .conf-label b{color:var(--text); font-size:11.5px;}
+
+  .agent-step{border-left:1.5px solid var(--line); padding:2px 0 15px 15px; position:relative; margin-left:4px; opacity:0; transform:translateY(4px); animation:stepIn .4s ease forwards;}
+  .agent-step::before{content:''; position:absolute; left:-5.5px; top:2px; width:9px; height:9px; background:var(--bg-panel); border:1.5px solid var(--cyan);}
+  .agent-step.done::before{border-color:var(--green); background:var(--green); box-shadow:0 0 6px var(--green);}
+  .agent-role{font-size:9.5px; color:var(--cyan); font-weight:700; letter-spacing:0.3px; margin-bottom:4px;}
+  .agent-step.done .agent-role{color:var(--green);}
+  .agent-text{font-size:11px; color:var(--text-dim); line-height:1.6;}
+  .agent-text i{color:var(--text); font-style:normal; font-weight:600;}
+  @keyframes stepIn{to{opacity:1; transform:translateY(0);}}
+
+  .tabs{display:flex; gap:0; margin-bottom:14px; border:1px solid var(--line);}
+  .tab{flex:1; text-align:center; font-size:9.5px; padding:8px 4px; cursor:pointer; color:var(--text-dim); font-weight:600; letter-spacing:0.4px; transition:all .15s ease; text-transform:uppercase;}
+  .tab + .tab{border-left:1px solid var(--line);}
+  .tab.active{background:var(--green-dim); color:var(--green);}
+  .code-box{background:#000; border:1px solid var(--line); border-radius:0; padding:11px; font-size:10.5px; color:var(--green); white-space:pre-wrap; word-break:break-word; margin-bottom:11px; line-height:1.8;}
+  .run-btn{width:100%; background:var(--green-dim); color:var(--green); border:1px solid #1D4A2E; border-radius:0; padding:10px; font-family:var(--mono); font-size:10px; font-weight:700; cursor:pointer; letter-spacing:0.4px; transition:filter .15s ease;}
+  .run-btn:hover{filter:brightness(1.25);}
+  .run-btn.ran{background:var(--green); color:#03140D; border-color:var(--green);}
+
+  .postmortem-box{background:var(--bg-panel-2); border:1px solid var(--line); padding:13px; font-size:10.5px; color:var(--text-dim); line-height:1.75; max-height:220px; overflow-y:auto;}
+  .postmortem-box h4{color:var(--cyan); font-size:9.5px; margin:11px 0 5px; font-weight:700; letter-spacing:0.7px; text-transform:uppercase;}
+  .postmortem-box h4:first-child{margin-top:0;}
+  .export-btn{display:block; width:100%; text-align:center; margin-top:11px; background:var(--bg-panel-2); border:1px solid var(--line); color:var(--text); border-radius:0; padding:10px; font-family:var(--mono); font-size:10px; font-weight:600; cursor:pointer; letter-spacing:0.3px; transition:all .15s ease;}
+  .export-btn:hover{border-color:var(--cyan); color:var(--cyan);}
+  button:focus-visible,.tab:focus-visible,.incident-card:focus-visible,.env-select:focus-visible{outline:1px solid var(--cyan); outline-offset:3px;}
+
+  /* ---------- Status bar ---------- */
+  .statusbar{position:sticky; bottom:0; z-index:60; display:flex; align-items:center; justify-content:space-between; background:#000; border-top:1px solid var(--line); padding:5px 16px; font-size:9.5px; color:var(--text-dim); letter-spacing:0.3px; flex-wrap:wrap; gap:10px;}
+  .statusbar .seg{display:flex; align-items:center; gap:14px; flex-wrap:wrap;}
+  .statusbar .item{display:flex; align-items:center; gap:5px;}
+  .statusbar .item .k{color:var(--text-faint);}
+  .statusbar .item .v{color:var(--text);}
+  .statusbar .item .v.warn{color:var(--amber);}
+  .statusbar .sep{color:var(--line-bright);}
+  .statusbar .tag{background:var(--bg-panel-2); border:1px solid var(--line); padding:1px 7px; color:var(--green); font-weight:700;}
+  .hero-box{min-height:300px; display:flex; flex-direction:column;}
+  .hero-body{flex:1; display:flex; min-height:0;}
+  .source-row{display:flex; justify-content:flex-end; margin-bottom:12px;}
+  .agents-online{color:var(--green);}
+</style>
+</head>
+<body>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+
+<div id="bootOverlay">
+  <div id="bootLines"></div>
+</div>
+
+<header>
+  <div class="header-group">
+    <div class="brand">
+      <div class="brand-mark"></div>
+      <div class="brand-name">root@signalsense<span class="brand-prompt">:~$</span><span class="cursor-blink"></span></div>
+      <div class="brand-sub">Incident Intelligence</div>
+    </div>
+    <select class="env-select" id="envSelect" aria-label="Deployment environment">
+      <option>Production — US East</option>
+      <option>Production — EU West</option>
+      <option>Staging</option>
+    </select>
+  </div>
+  <div class="header-actions">
+    <div class="pulse-wrap"><span class="dot" id="pulseDot"></span> <span class="incident-count" id="pulseText">1 Active Incident</span></div>
+    <button class="primary-btn" id="simulateBtn">./simulate_incident.sh</button>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- LEFT: Incidents -->
+  <div class="col">
+    <div class="tui-box">
+      <span class="corner tl">┌</span><span class="corner tr">┐</span><span class="corner bl">└</span><span class="corner br">┘</span>
+      <span class="tui-title">Incidents <span class="n" id="incidentCount"></span></span>
+      <div class="tui-body">
+        <div class="proc-header"><span>PID / SVC</span><span>STATE</span></div>
+        <div id="incidentList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CENTER: Graph + Logs -->
+  <div class="col">
+    <div class="tui-box hero hero-box">
+      <span class="corner tl">╔</span><span class="corner tr">╗</span><span class="corner bl">╚</span><span class="corner br">╝</span>
+      <span class="tui-title">Live Dependency Orbit</span>
+      <div class="tui-body hero-body">
+        <svg id="graphSvg" viewBox="0 0 560 240"></svg>
+      </div>
+    </div>
+    <div class="tui-box">
+      <span class="corner tl">┌</span><span class="corner tr">┐</span><span class="corner bl">└</span><span class="corner br">┘</span>
+      <span class="tui-title">Root Evidence — Telemetry Feed</span>
+      <div class="tui-body">
+        <div class="terminal" id="logTerminal"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Agents + Recovery -->
+  <div class="col">
+    <div class="tui-box">
+      <span class="corner tl">┌</span><span class="corner tr">┐</span><span class="corner bl">└</span><span class="corner br">┘</span>
+      <span class="tui-title">Multi-Agent Analysis</span>
+      <div class="tui-body">
+        <div class="source-row">
+          <span id="aiSourceBadge" class="badge">—</span>
+        </div>
+        <div class="confidence-wrap">
+          <div class="conf-ring">
+            <svg viewBox="0 0 54 54">
+              <g class="rotor"><circle class="conf-tick" cx="27" cy="27" r="25" stroke-dasharray="1 6.2"></circle></g>
+              <circle class="conf-track" cx="27" cy="27" r="21"></circle>
+              <circle class="conf-bar" id="confBar" cx="27" cy="27" r="21" stroke-dasharray="132" stroke-dashoffset="132" transform="rotate(-90 27 27)"></circle>
+            </svg>
+            <div class="conf-num" id="confNum">0%</div>
+          </div>
+          <div class="conf-label">Orbital Confidence<br><b id="confVerdict">Analyzing…</b></div>
+        </div>
+        <div id="agentSteps"></div>
+      </div>
+    </div>
+    <div class="tui-box">
+      <span class="corner tl">┌</span><span class="corner tr">┐</span><span class="corner bl">└</span><span class="corner br">┘</span>
+      <span class="tui-title">Recovery &amp; Postmortem</span>
+      <div class="tui-body">
+        <div class="tabs">
+          <div class="tab active" data-tab="recovery">Remediation</div>
+          <div class="tab" data-tab="postmortem">Postmortem</div>
+        </div>
+        <div id="recoveryTab">
+          <div class="code-box" id="fixScript"></div>
+          <button class="run-btn" id="runBtn">./run_recovery.sh --apply</button>
+        </div>
+        <div id="postmortemTab" hidden>
+          <div class="postmortem-box" id="postmortemBody"></div>
+          <button class="export-btn" id="exportBtn">$ export postmortem.md</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="statusbar">
+  <div class="seg">
+    <span class="tag">SIGNALSENSE</span>
+    <span class="item"><span class="k">host</span><span class="v">us-east-1a</span></span>
+    <span class="sep">│</span>
+    <span class="item"><span class="k">kernel</span><span class="v">sre-core 6.2.0</span></span>
+    <span class="sep">│</span>
+    <span class="item"><span class="k">agents</span><span class="v agents-online" id="agentsStat">3/3 online</span></span>
+  </div>
+  <div class="seg">
+    <span class="item"><span class="k">cpu</span><span class="v" id="cpuStat">—</span></span>
+    <span class="sep">│</span>
+    <span class="item"><span class="k">mem</span><span class="v" id="memStat">—</span></span>
+    <span class="sep">│</span>
+    <span class="item"><span class="k">net</span><span class="v" id="netStat">—</span></span>
+    <span class="sep">│</span>
+    <span class="item v" id="clockStat">00:00:00</span>
+  </div>
+</div>
+
+<script>
+/* ---------------- Boot sequence ---------------- */
+const bootLines = [
+  'SignalSense Core v2.4.1 — initializing…',
+  '[ OK ] Mounted /var/log/incidents',
+  '[ OK ] Started signalsense-correlator.service',
+  '[ OK ] Started multi-agent-runtime.service (3 agents)',
+  '[ OK ] Established uplink → api.anthropic.com',
+  '[ OK ] Loaded dependency graph (orbital topology)',
+  '[ OK ] Watching production — us-east-1',
+  'Reached target signalsense.target.',
+];
+(function boot(){
+  const wrap = document.getElementById('bootLines');
+  bootLines.forEach((line, i) => {
+    setTimeout(() => {
+      const div = document.createElement('div');
+      const isOk = line.startsWith('[ OK ]');
+      div.innerHTML = isOk
+        ? `<span class="ok">[ OK ]</span><span class="tag">${line.slice(6)}</span>`
+        : `<span class="tag">${line}</span>`;
+      wrap.appendChild(div);
+    }, i * 110);
+  });
+  setTimeout(() => {
+    const overlay = document.getElementById('bootOverlay');
+    overlay.style.opacity = '0';
+    setTimeout(() => overlay.remove(), 500);
+  }, bootLines.length * 110 + 350);
+})();
+
+/* ---------------- Incident scenarios ---------------- */
+const scenarios = [
+  {
+    id: 'db-pool',
+    name: 'DB Connection Pool Exhaustion',
+    target: 'prod-db-01',
+    duration: '4m 12s',
+    graph: {
+      nodes: [
+        {id:'gw', label:'API Gateway', fail:false},
+        {id:'auth', label:'Auth Service', fail:false},
+        {id:'db', label:'prod-db-01', fail:true, sub:'PostgreSQL'}
+      ],
+      edges: [ {from:'gw', to:'auth', fail:false}, {from:'auth', to:'db', fail:true} ]
+    },
+    logs: [
+      {t:'10:04:09', lvl:'INFO', msg:'auth-service: handling request batch (n=214)'},
+      {t:'10:04:11', lvl:'INFO', msg:'db-pool: active connections 19/20'},
+      {t:'10:04:12', lvl:'ERROR', msg:'db-pool: pool_size (20) reached, queueing requests', hl:true},
+      {t:'10:04:13', lvl:'ERROR', msg:'db-pool: pool_size (20) reached, queueing requests'},
+      {t:'10:04:15', lvl:'FATAL', msg:'db-pool: timeout waiting for free connection (30000ms)', hl:true},
+      {t:'10:04:15', lvl:'FATAL', msg:'auth-service: 502 upstream timeout, retry storm detected'},
+    ],
+    agents: [
+      {role:'LOG AGENT', text:'Found <i>1,420 logs</i> matching connection timeout across auth-service, 3 replicas.'},
+      {role:'ROOT CAUSE AGENT', text:'DB connection pool exhausted by <i>unclosed connections in Auth Service</i>. Pool ceiling (20) hit at 10:04:12, cascading to upstream 502s.'},
+      {role:'RECOVERY AGENT', text:'Recommends scaling connection pool ceiling and restarting the leaking Auth Service replicas.'}
+    ],
+    confidence: 94,
+    fix: `kubectl scale deployment auth-service --replicas=5
+kubectl set env deployment/auth-service DB_POOL_MAX=40
+kubectl rollout restart deployment/auth-service`,
+    postmortem: {
+      what: 'Auth Service began leaking database connections after a deploy at 09:58, exhausting the shared connection pool (max 20) by 10:04. Downstream requests queued, then timed out, producing a retry storm that took prod-db-01 to 100% CPU.',
+      why: 'A code path introduced in the 09:58 deploy failed to release connections on a specific error branch, causing gradual pool exhaustion under normal traffic.',
+      resolution: 'Scaled Auth Service to 5 replicas, raised pool ceiling to 40 as a stopgap, and rolled the affected deployment to release the leak.',
+      prevention: 'Add a connection-leak detector to CI, alert at 80% pool utilization instead of 100%, and add automatic pool-exhaustion circuit breaking.'
+    }
+  },
+  {
+    id: 'k8s-crashloop',
+    name: 'K8s Pod Crash Loop',
+    target: 'payments-service',
+    duration: '2m 47s',
+    graph: {
+      nodes: [
+        {id:'gw', label:'API Gateway', fail:false},
+        {id:'pay', label:'Payments Svc', fail:true, sub:'CrashLoopBackOff'},
+        {id:'q', label:'Order Queue', fail:false}
+      ],
+      edges: [ {from:'gw', to:'pay', fail:true}, {from:'pay', to:'q', fail:false} ]
+    },
+    logs: [
+      {t:'14:12:02', lvl:'INFO', msg:'payments-service: pod payments-7f9c starting'},
+      {t:'14:12:03', lvl:'ERROR', msg:'payments-service: config key STRIPE_SECRET missing', hl:true},
+      {t:'14:12:03', lvl:'FATAL', msg:'payments-service: panic: nil client, exiting(1)', hl:true},
+      {t:'14:12:04', lvl:'ERROR', msg:'kubelet: back-off restarting failed container'},
+      {t:'14:12:18', lvl:'ERROR', msg:'kubelet: pod payments-7f9c CrashLoopBackOff (x4)'},
+    ],
+    agents: [
+      {role:'LOG AGENT', text:'Found <i>212 restarts</i> across 3 pods in the last 5 minutes, all failing at startup.'},
+      {role:'ROOT CAUSE AGENT', text:'Missing <i>STRIPE_SECRET</i> environment variable after ConfigMap update at 14:11, causing panic on client init.'},
+      {role:'RECOVERY AGENT', text:'Recommends restoring the missing secret reference and re-rolling the deployment.'}
+    ],
+    confidence: 97,
+    fix: `kubectl set env deployment/payments-service --from=secret/stripe-secret
+kubectl rollout restart deployment/payments-service
+kubectl rollout status deployment/payments-service`,
+    postmortem: {
+      what: 'A ConfigMap update at 14:11 unintentionally dropped the STRIPE_SECRET reference, causing every new Payments Service pod to panic on startup and enter CrashLoopBackOff.',
+      why: 'The ConfigMap change was applied without a corresponding secret mount check, and no pre-deploy validation caught the missing key.',
+      resolution: 'Restored the secret reference via kubectl set env and rolled the deployment; pods returned to Running within 90 seconds.',
+      prevention: 'Add a required-env-var validation step to the deploy pipeline and a readiness probe that fails fast on missing secrets with a clear message.'
+    }
+  },
+  {
+    id: 'rate-limit',
+    name: 'Auth Rate Limit Breach',
+    target: 'auth-service',
+    duration: '6m 30s',
+    graph: {
+      nodes: [
+        {id:'cdn', label:'CDN / Edge', fail:false},
+        {id:'gw', label:'API Gateway', fail:false},
+        {id:'auth', label:'Auth Service', fail:true, sub:'429 spike'}
+      ],
+      edges: [ {from:'cdn', to:'gw', fail:false}, {from:'gw', to:'auth', fail:true} ]
+    },
+    logs: [
+      {t:'21:40:01', lvl:'INFO', msg:'auth-service: request rate 340 req/s (baseline 90)'},
+      {t:'21:40:04', lvl:'ERROR', msg:'auth-service: rate limiter triggered, returning 429', hl:true},
+      {t:'21:40:06', lvl:'ERROR', msg:'auth-service: source IP block 203.0.113.x — 4,200 req in 60s', hl:true},
+      {t:'21:40:09', lvl:'FATAL', msg:'auth-service: token bucket depleted, legitimate users rejected'},
+    ],
+    agents: [
+      {role:'LOG AGENT', text:'Found <i>4,200 requests/min</i> from a single IP range, ~38x normal traffic.'},
+      {role:'ROOT CAUSE AGENT', text:'Credential-stuffing pattern from <i>203.0.113.x</i> exhausted the shared rate-limit bucket, blocking legitimate logins.'},
+      {role:'RECOVERY AGENT', text:'Recommends IP-range block plus a temporary per-user rate limit increase to unblock real users.'}
+    ],
+    confidence: 91,
+    fix: `kubectl exec deploy/auth-service -- ratelimitctl block 203.0.113.0/24
+kubectl set env deployment/auth-service RATE_LIMIT_PER_USER=120
+kubectl rollout restart deployment/auth-service`,
+    postmortem: {
+      what: 'A credential-stuffing burst from a single IP range consumed the shared auth rate-limit bucket, causing legitimate users to receive 429 errors for 6.5 minutes.',
+      why: 'Rate limiting was applied globally rather than per-source, so one bad actor could exhaust capacity for everyone.',
+      resolution: 'Blocked the offending IP range and temporarily raised per-user limits to restore access while the block took effect.',
+      prevention: 'Move to per-IP and per-user rate limiting instead of a single global bucket, and add automatic anomaly-based IP blocking.'
+    }
+  }
+];
+
+let current = 0;
+let resolvedIds = new Set();
+
+/* ---------------- Render helpers ---------------- */
+function renderIncidentList(){
+  const list = document.getElementById('incidentList');
+  list.innerHTML = '';
+  scenarios.forEach((s, i) => {
+    const resolved = i !== current && resolvedIds.has(s.id);
+    const pid = 1000 + i * 7 + s.name.length;
+    const div = document.createElement('div');
+    div.className = 'incident-card' + (i === current ? ' active' : '');
+    div.innerHTML = `
+      <div class="incident-top">
+        <span class="incident-left">
+          <span class="status-chip ${resolved ? 'resolved' : ''}"></span>
+          <span class="incident-pid">${pid}</span>
+          <span class="incident-name">${s.name}</span>
+        </span>
+        <span class="incident-status-tag ${resolved ? 'resolved' : ''}">${resolved ? 'OK' : 'CRIT'}</span>
+      </div>
+      <div class="incident-meta">${resolved ? 'resolved · earlier' : 'target: ' + s.target}</div>
+      <div class="incident-meta">${resolved ? '' : 'uptime: ' + s.duration}</div>
+    `;
+    div.onclick = () => { current = i; loadScenario(); };
+    list.appendChild(div);
+  });
+  document.getElementById('incidentCount').textContent = scenarios.length;
+}
+
+function renderGraph(g){
+  const svg = document.getElementById('graphSvg');
+  const cx = 280, cy = 130;
+  const positions = {};
+  const nodes = g.nodes;
+
+  nodes.forEach((n, i) => {
+    if (i === 0){
+      positions[n.id] = {x: cx, y: cy, r: 22};
+    } else {
+      const orbitRx = 70 + (i-1) * 95;
+      const orbitRy = orbitRx * 0.42;
+      const angle = (-28 + i * 34) * Math.PI / 180;
+      positions[n.id] = {
+        x: cx + orbitRx * Math.cos(angle),
+        y: cy + orbitRy * Math.sin(angle) - 6,
+        r: 15, orbitRx, orbitRy
+      };
+    }
+  });
+
+  let defs = `
+    <defs>
+      <radialGradient id="coreGrad" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#DFFFE8"/>
+        <stop offset="45%" stop-color="#39FF6A"/>
+        <stop offset="100%" stop-color="#0A3A1D"/>
+      </radialGradient>
+      <radialGradient id="planetGrad" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#C4D9CC"/>
+        <stop offset="55%" stop-color="#4E6B58"/>
+        <stop offset="100%" stop-color="#152219"/>
+      </radialGradient>
+      <radialGradient id="failGrad" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#FFE0E7"/>
+        <stop offset="45%" stop-color="#FF2D55"/>
+        <stop offset="100%" stop-color="#3E0714"/>
+      </radialGradient>
+      <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="2.5" orient="auto">
+        <path d="M0,0 L5,2.5 L0,5 Z" fill="#2E5A3C"/>
+      </marker>
+    </defs>
+  `;
+
+  let orbitRings = nodes.slice(1).map(n => {
+    const p = positions[n.id];
+    return `<ellipse class="orbit-ring ${n.fail?'fail':''}" cx="${cx}" cy="${cy-6}" rx="${p.orbitRx}" ry="${p.orbitRy}"/>`;
+  }).join('');
+
+  let radials = g.edges.map(e => {
+    const a = positions[e.from], b = positions[e.to];
+    return `<line class="radial-line ${e.fail?'fail':''}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" marker-end="url(#arrow)"/>`;
+  }).join('');
+
+  let nodesSvg = nodes.map((n, i) => {
+    const p = positions[n.id];
+    const cls = i === 0 ? 'node-core' : ('node-planet' + (n.fail ? ' fail' : ''));
+    const flare = n.fail ? `
+      <circle class="flare-ring" cx="${p.x}" cy="${p.y}" r="${p.r+6}" opacity="0.7">
+        <animate attributeName="r" values="${p.r+4};${p.r+14};${p.r+4}" dur="1.8s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.7;0;0.7" dur="1.8s" repeatCount="indefinite"/>
+      </circle>` : '';
+    return `
+      <g class="${cls}">
+        ${flare}
+        <circle class="body" cx="${p.x}" cy="${p.y}" r="${p.r}"/>
+        <circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="none" stroke="${n.fail?'#FF2D55':'#2E5A3C'}" stroke-width="1"/>
+        <text class="node-label" x="${p.x}" y="${p.y + p.r + 16}" text-anchor="middle">${n.label}</text>
+        ${n.sub ? `<text class="node-sub ${n.fail?'fail':''}" x="${p.x}" y="${p.y + p.r + 28}" text-anchor="middle">${n.sub}</text>` : ''}
+      </g>
+    `;
+  }).join('');
+
+  svg.innerHTML = defs + orbitRings + radials + nodesSvg;
+}
+
+function renderLogs(logs){
+  const term = document.getElementById('logTerminal');
+  term.innerHTML = logs.map(l => `<div class="log-line ${l.hl?'hl':''}">${l.t} [<span class="lvl-${l.lvl.toLowerCase()}">${l.lvl}</span>] ${l.msg}</div>`).join('');
+}
+
+function renderAgents(agents, confidence){
+  const wrap = document.getElementById('agentSteps');
+  wrap.innerHTML = '';
+  document.getElementById('confNum').textContent = '0%';
+  document.getElementById('confVerdict').textContent = 'Analyzing…';
+  const bar = document.getElementById('confBar');
+  bar.style.strokeDashoffset = '132';
+
+  const ts = () => new Date().toTimeString().slice(0,8);
+  agents.forEach((a, i) => {
+    setTimeout(() => {
+      const step = document.createElement('div');
+      step.className = 'agent-step';
+      step.innerHTML = `<div class="agent-role">[${ts()}] agent::${a.role.toLowerCase().replace(/ /g,'_')}</div><div class="agent-text">${a.text}</div>`;
+      wrap.appendChild(step);
+      setTimeout(() => step.classList.add('done'), 250);
+
+      if (i === agents.length - 1) {
+        setTimeout(() => {
+          const circumference = 132;
+          const offset = circumference - (confidence/100) * circumference;
+          bar.style.strokeDashoffset = offset;
+          document.getElementById('confNum').textContent = confidence + '%';
+          document.getElementById('confVerdict').textContent = 'Root cause identified';
+        }, 400);
+      }
+    }, i * 550);
+  });
+}
+
+function renderFix(fix){
+  const lines = fix.split('\n').map(l => l.trim() ? '$ ' + l : l).join('\n');
+  document.getElementById('fixScript').textContent = lines;
+  const btn = document.getElementById('runBtn');
+  btn.className = 'run-btn';
+  btn.textContent = './run_recovery.sh --apply';
+}
+
+function renderPostmortem(s){
+  const p = s.postmortem;
+  document.getElementById('postmortemBody').innerHTML = `
+    <h4>What Happened</h4><p>${p.what}</p>
+    <h4>Root Cause</h4><p>${p.why}</p>
+    <h4>Resolution</h4><p>${p.resolution}</p>
+    <h4>Prevention</h4><p>${p.prevention}</p>
+  `;
+}
+
+function setBadge(mode){
+  const b = document.getElementById('aiSourceBadge');
+  if (mode === 'live'){
+    b.textContent = 'LIVE AI'; b.style.color = 'var(--green)'; b.style.borderColor = '#1D4A2E';
+  } else if (mode === 'loading'){
+    b.textContent = 'CALLING GEMINI'; b.style.color = 'var(--cyan)'; b.style.borderColor = 'var(--line)';
+  } else {
+    b.textContent = 'SIMULATED'; b.style.color = 'var(--text-faint)'; b.style.borderColor = 'var(--line)';
+  }
+}
+
+async function fetchLiveAnalysis(s){
+  setBadge('loading');
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const resp = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ scenarioName: s.name, logs: s.logs }),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    if (!resp.ok) throw new Error('backend error');
+    const data = await resp.json();
+
+    const liveAgents = [
+      {role:'LOG AGENT', text: data.log_agent},
+      {role:'ROOT CAUSE AGENT', text: data.root_cause_agent},
+      {role:'RECOVERY AGENT', text: data.recovery_agent}
+    ];
+    renderAgents(liveAgents, data.confidence);
+    renderFix(data.fix_script);
+    renderPostmortem({ postmortem: data.postmortem });
+    setBadge('live');
+  } catch (err) {
+    renderAgents(s.agents, s.confidence);
+    renderFix(s.fix);
+    renderPostmortem(s);
+    setBadge('simulated');
+  }
+}
+
+function loadScenario(){
+  const s = scenarios[current];
+  document.getElementById('pulseText').textContent = '1 Active Incident';
+  document.getElementById('pulseDot').className = 'dot';
+  renderIncidentList();
+  renderGraph(s.graph);
+  renderLogs(s.logs);
+  fetchLiveAnalysis(s);
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelector('.tab[data-tab="recovery"]').classList.add('active');
+  document.getElementById('recoveryTab').style.display = 'block';
+  document.getElementById('postmortemTab').hidden = true;
+}
+
+/* ---------------- Interactions ---------------- */
+document.getElementById('simulateBtn').onclick = () => {
+  current = (current + 1) % scenarios.length;
+  loadScenario();
+};
+
+document.getElementById('runBtn').onclick = function(){
+  this.textContent = '[exit 0] service restored';
+  this.classList.add('ran');
+  resolvedIds.add(scenarios[current].id);
+  setTimeout(() => {
+    document.getElementById('pulseText').textContent = '0 Active Incidents';
+    document.getElementById('pulseDot').className = 'dot ok';
+    renderIncidentList();
+  }, 500);
+};
+
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    const isRecovery = tab.dataset.tab === 'recovery';
+    document.getElementById('recoveryTab').style.display = isRecovery ? 'block' : 'none';
+    document.getElementById('postmortemTab').hidden = isRecovery;
+  };
+});
+
+document.getElementById('exportBtn').onclick = () => {
+  const s = scenarios[current];
+  const p = s.postmortem;
+  const md = `# Postmortem — ${s.name}
+
+## What Happened
+${p.what}
+
+## Root Cause
+${p.why}
+
+## Resolution
+${p.resolution}
+
+## Prevention
+${p.prevention}
+`;
+  const blob = new Blob([md], {type: 'text/markdown'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `postmortem-${s.id}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+/* ---------------- System status bar ---------------- */
+function tickStatusBar(){
+  const clock = document.getElementById('clockStat');
+  if (clock) clock.textContent = new Date().toTimeString().slice(0,8);
+  const cpu = 8 + Math.round(Math.random() * 6);
+  const mem = 34 + Math.round(Math.random() * 5);
+  const netUp = (1.6 + Math.random() * 1.2).toFixed(1);
+  const netDown = (0.6 + Math.random() * 0.9).toFixed(1);
+  const cpuEl = document.getElementById('cpuStat');
+  const memEl = document.getElementById('memStat');
+  const netEl = document.getElementById('netStat');
+  if (cpuEl){ cpuEl.textContent = cpu + '%'; cpuEl.className = 'v' + (cpu > 12 ? ' warn' : ''); }
+  if (memEl){ memEl.textContent = mem + '%'; }
+  if (netEl){ netEl.textContent = '↑' + netUp + 'MB/s ↓' + netDown + 'MB/s'; }
+}
+tickStatusBar();
+setInterval(tickStatusBar, 2000);
+
+/* ---------------- Init ---------------- */
+loadScenario();
+</script>
+</body>
+</html>

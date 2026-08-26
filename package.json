@@ -1,0 +1,18 @@
+{
+  "name": "signalsense-ai",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "SignalSense AI — incident intelligence MVP with a live Gemini-backed multi-agent analysis endpoint",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.19.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,42 @@
+# SignalSense AI — MVP with Live Claude Backend
+
+Full pipeline: Alert Correlation → Multi-Agent Analysis (real Claude call) → Live Dependency Graph → Root Evidence Logs → Fix Script → Auto-Generated Postmortem.
+
+The frontend (`index.html`) calls `POST /api/analyze` on the backend (`server.js`), which sends the incident's logs to Gemini and asks it to reason as the Log Agent, Root Cause Agent, and Recovery Agent, returning structured JSON. If the call fails or times out (bad key, no internet, rate limit), the frontend **silently falls back to the pre-scripted version** — so a demo never breaks on stage. Watch the badge next to "Multi-Agent Analysis": `LIVE AI` vs `SIMULATED`.
+
+## Run it locally
+
+```bash
+npm install
+cp .env.example .env
+# edit .env and paste your real GEMINI_API_KEY
+npm start
+```
+
+Open `http://localhost:3000`.
+
+## Get a deployable link
+
+This needs a host that runs a Node server (not a static host like Netlify/GitHub Pages, since there's a backend now).
+
+**Render (recommended — free tier, easiest)**
+1. Push this folder to a GitHub repo
+2. https://render.com → New → Web Service → connect the repo
+3. Build command: `npm install` — Start command: `npm start`
+4. Add environment variable `GEMINI_API_KEY` with your key in the dashboard
+5. Deploy → you get a live `https://your-app.onrender.com` URL
+
+**Railway**
+1. https://railway.app → New Project → Deploy from GitHub repo
+2. Add `GEMINI_API_KEY` under Variables
+3. Railway auto-detects Node and deploys — you get a public URL
+
+**Vercel**
+Works too, but Vercel treats this as a serverless function rather than a long-running server — `server.js` would need to be adapted into `api/analyze.js` using Vercel's function format. Render/Railway are simpler for this exact code.
+
+## Important: don't commit your API key
+
+`.env` is where your real key lives locally — do not push it to GitHub. Only `.env.example` (no real key) should be committed. Set the real key as an environment variable in whichever host you deploy to.
+
+## If the API call gets slow or unreliable during judging
+That's exactly what the fallback is for — you don't need to do anything, the UI just switches to `SIMULATED` and keeps demoing smoothly. If you'd rather present with guaranteed reliability, you can also just not set `GEMINI_API_KEY` at all and it'll run fully simulated (same as the original static version) — useful as a backup during the live presentation.
