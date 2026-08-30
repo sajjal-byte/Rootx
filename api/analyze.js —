@@ -1,0 +1,66 @@
+const SYSTEM_PROMPT = `You are the multi-agent reasoning core of rootx, an incident intelligence platform for Site Reliability Engineers.
+
+You simulate three specialized agents analyzing a production incident from raw logs:
+- Log Agent: summarizes the pattern found in the logs (counts, error types)
+- Root Cause Agent: pinpoints the exact cause, citing the specific log line/evidence
+- Recovery Agent: recommends the fix at a high level
+
+Respond with ONLY valid JSON, no markdown fences, no preamble, matching exactly this shape:
+{
+  "log_agent": "one sentence, may include a bolded number like <i>1,420 logs</i>",
+  "root_cause_agent": "one to two sentences pinpointing the exact cause, citing evidence",
+  "recovery_agent": "one sentence recommending the fix approach",
+  "confidence": <integer 70-99>,
+  "fix_script": "2-4 lines of realistic shell/kubectl commands, newline separated, no markdown fences",
+  "postmortem": {
+    "what": "2-3 sentences: what happened",
+    "why": "1-2 sentences: root cause",
+    "resolution": "1-2 sentences: how it was fixed",
+    "prevention": "1-2 sentences: how to prevent recurrence"
+  }
+}`;
+
+const MODEL = 'gemini-2.5-flash';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'POST only' });
+  }
+
+  const { scenarioName, logs } = req.body || {};
+  if (!logs || !Array.isArray(logs)) {
+    return res.status(400).json({ error: 'logs array required' });
+  }
+
+  const logText = logs.map(l => `${l.t} [${l.lvl}] ${l.msg}`).join('\n');
+  const userPrompt = `Incident: ${scenarioName || 'Unnamed incident'}\n\nRaw logs:\n${logText}\n\nAnalyze this as the three agents and return the JSON.`;
+
+  try {
+    const apiRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'x-goog-api-key': process.env.GEMINI_API_KEY,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 800 }
+        })
+      }
+    );
+
+    const data = await apiRes.json();
+    if (data.error) throw new Error(data.error.message || 'Gemini API error');
+
+    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    const cleaned = raw.replace(/```json|```/g, '').trim();
+    const parsed = JSON.parse(cleaned);
+    res.status(200).json({ source: 'live', ...parsed });
+  } catch (err) {
+    console.error('Gemini call failed:', err.message);
+    res.status(502).json({ error: 'AI analysis failed', detail: err.message });
+  }
+}
