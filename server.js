@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import 'dotenv/config';
+import { Analytics } from "@vercel/analytics/next"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
