@@ -1,5 +1,7 @@
 {
   "functions": {
-    "api/analyze.js": {}
+    "api/analyze.js": {
+      "runtime": "nodejs20.x"
+    }
   }
 }
